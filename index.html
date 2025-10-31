@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Subir Hook PocketBase</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4">
+  <div class="bg-white rounded-lg shadow-lg p-6 max-w-lg w-full">
+    <h1 class="text-2xl font-bold mb-6 text-center">Subir Hook a PocketBase</h1>
+
+    <div class="mb-4 flex gap-2 items-center">
+      <label for="sessionSelect" class="font-semibold flex-shrink-0">Sesiones guardadas:</label>
+      <select id="sessionSelect" class="flex-grow p-2 border border-gray-300 rounded"></select>
+      <button id="deleteSessionBtn" title="Eliminar sesión seleccionada" class="text-red-600 hover:text-red-800 font-bold px-2">✕</button>
+    </div>
+
+    <div class="flex justify-between mb-4">
+      <button id="newSessionBtn" class="bg-green-600 hover:bg-green-700 text-white py-1 px-3 rounded text-sm">Nueva Sesión</button>
+      <button id="saveSessionBtn" class="bg-yellow-500 hover:bg-yellow-600 text-white py-1 px-3 rounded text-sm">Guardar Sesión</button>
+    </div>
+
+    <label class="block mb-2 font-semibold" for="baseUrl">URL Base del Host</label>
+    <input id="baseUrl" type="text" placeholder="Ejemplo: https://mi-domain.com" class="w-full p-2 border border-gray-300 rounded mb-4" />
+    
+    <label class="block mb-2 font-semibold" for="authToken">Token de Autorización</label>
+    <input id="authToken" type="text" placeholder="Ingresa el token JWT" class="w-full p-2 border border-gray-300 rounded mb-4" />
+    
+    <label class="block mb-2 font-semibold" for="hookName">Nombre del Hook</label>
+    <input id="hookName" type="text" placeholder="Ejemplo: miHook.pb.js" class="w-full p-2 border border-gray-300 rounded mb-4" />
+
+    <label class="block mb-2 font-semibold" for="hookFile">Seleccionar archivo .pb.js</label>
+    <input id="hookFile" type="file" accept=".pb.js" class="mb-4 w-full" />
+
+    <label class="block mb-2 font-semibold" for="hookCode">O pegar código del hook (opcional)</label>
+    <textarea id="hookCode" rows="8" placeholder="Pega el código del hook aquí" class="w-full p-2 border border-gray-300 rounded mb-4 font-mono text-sm"></textarea>
+    
+    <button id="uploadBtn" class="bg-blue-600 text-white py-2 px-4 rounded w-full hover:bg-blue-700 transition disabled:bg-blue-300" disabled>Subir Hook</button>
+    
+    <p id="statusMsg" class="mt-4 text-center font-medium"></p>
+  </div>
+
+  <script>
+    const sessionSelect = document.getElementById('sessionSelect');
+    const deleteSessionBtn = document.getElementById('deleteSessionBtn');
+    const newSessionBtn = document.getElementById('newSessionBtn');
+    const saveSessionBtn = document.getElementById('saveSessionBtn');
+    const baseUrlInput = document.getElementById('baseUrl');
+    const authTokenInput = document.getElementById('authToken');
+    const hookNameInput = document.getElementById('hookName');
+    const hookFileInput = document.getElementById('hookFile');
+    const hookCodeInput = document.getElementById('hookCode');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const statusMsg = document.getElementById('statusMsg');
+
+    const STORAGE_KEY = 'pb_sessions';
+
+    function loadSessions() {
+      const sessions = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      return sessions;
+    }
+
+    function saveSessions(sessions) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+    }
+
+    function updateSessionSelect() {
+      const sessions = loadSessions();
+      sessionSelect.innerHTML = '';
+      const keys = Object.keys(sessions);
+      if (keys.length === 0) {
+        const option = document.createElement('option');
+        option.textContent = 'No hay sesiones guardadas';
+        option.disabled = true;
+        sessionSelect.appendChild(option);
+        clearInputs();
+        updateButtonState();
+        return;
+      }
+      keys.forEach(key => {
+        const option = document.createElement('option');
+        option.value = key;
+        option.textContent = key;
+        sessionSelect.appendChild(option);
+      });
+      if (!sessionSelect.value || !keys.includes(sessionSelect.value)) {
+        sessionSelect.value = keys[0];
+      }
+      loadSession(sessionSelect.value);
+    }
+
+    function loadSession(name) {
+      const sessions = loadSessions();
+      const session = sessions[name];
+      if (session) {
+        baseUrlInput.value = session.baseUrl || '';
+        authTokenInput.value = session.authToken || '';
+      } else {
+        clearInputs();
+      }
+      // El nombre del hook puede ser ingresado libremente
+      // Se mantiene en blanco al cargar, o puede editarse
+      updateButtonState();
+    }
+
+    function clearInputs() {
+      baseUrlInput.value = '';
+      authTokenInput.value = '';
+      // No limpiar hookName para permitir edición libre
+      //hookNameInput.value = '';
+    }
+
+    function saveCurrentSession() {
+      const name = sessionSelect.value || generateSessionName();
+      if (!name) return;
+      const sessions = loadSessions();
+      sessions[name] = {
+        baseUrl: baseUrlInput.value.trim(),
+        authToken: authTokenInput.value.trim()
+      };
+      saveSessions(sessions);
+      updateSessionSelect();
+      sessionSelect.value = name;
+    }
+
+    function generateSessionName() {
+      return `sesion-${Date.now()}`;
+    }
+
+    function updateButtonState() {
+      const hasBaseUrl = baseUrlInput.value.trim() !== '';
+      const hasToken = authTokenInput.value.trim() !== '';
+      const hasName = hookNameInput.value.trim() !== '';
+      const hasFileOrCode = hookFileInput.files.length > 0 || hookCodeInput.value.trim() !== '';
+      uploadBtn.disabled = !(hasBaseUrl && hasToken && hasName && hasFileOrCode);
+    }
+
+    // Evento para seleccionar sesión
+    sessionSelect.addEventListener('change', () => {
+      loadSession(sessionSelect.value);
+    });
+    // Botón eliminar
+    deleteSessionBtn.addEventListener('click', () => {
+      const name = sessionSelect.value;
+      if (!name) return;
+      const sessions = loadSessions();
+      if (sessions[name]) {
+        delete sessions[name];
+        saveSessions(sessions);
+        updateSessionSelect();
+        statusMsg.textContent = `Sesión "${name}" eliminada`;
+        statusMsg.className = 'mt-4 text-center font-medium text-yellow-600';
+      }
+    });
+    // Botón nueva
+    newSessionBtn.addEventListener('click', () => {
+      const newName = prompt('Nombre para nueva sesión:');
+      if (newName) {
+        const sessions = loadSessions();
+        if (sessions[newName]) {
+          alert('Ya existe una sesión con ese nombre.');
+          return;
+        }
+        sessions[newName] = { baseUrl: '', authToken: '' };
+        saveSessions(sessions);
+        updateSessionSelect();
+        sessionSelect.value = newName;
+        loadSession(newName);
+        statusMsg.textContent = `Sesión "${newName}" creada.`;
+        statusMsg.className = 'mt-4 text-center font-medium text-green-600';
+      }
+    });
+    // Botón guardar la sesión actual
+    saveSessionBtn.addEventListener('click', () => {
+      saveCurrentSession();
+      statusMsg.textContent = 'Sesión guardada.';
+      statusMsg.className = 'mt-4 text-center font-medium text-green-600';
+    });
+    // Inputs
+    baseUrlInput.addEventListener('input', updateButtonState);
+    authTokenInput.addEventListener('input', updateButtonState);
+    hookNameInput.addEventListener('input', updateButtonState);
+    hookFileInput.addEventListener('change', () => {
+      if (hookFileInput.files.length > 0) {
+        hookCodeInput.value = '';
+      }
+      updateButtonState();
+    });
+    hookCodeInput.addEventListener('input', () => {
+      if (hookCodeInput.value.trim() !== '') {
+        hookFileInput.value = '';
+      }
+      updateButtonState();
+    });
+    // Subir hook
+    async function uploadHook() {
+      statusMsg.textContent = '';
+      uploadBtn.disabled = true;
+      const baseUrl = baseUrlInput.value.trim().replace(/\/+$/, '');
+      const token = authTokenInput.value.trim();
+      const hookName = hookNameInput.value.trim();
+      let code = '';
+      if (hookFileInput.files.length > 0) {
+        code = await hookFileInput.files[0].text();
+      } else {
+        code = hookCodeInput.value.trim();
+      }
+      if (!hookName.endsWith('.pb.js')) {
+        statusMsg.textContent = 'Error: El nombre del hook debe terminar en ".pb.js"';
+        uploadBtn.disabled = false;
+        return;
+      }
+      try {
+        const response = await fetch(`${baseUrl}/save-hook`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify({ hookName, hookCode: code })
+        });
+        const data = await response.json();
+        if (response.ok) {
+          statusMsg.textContent = `✅ ${data.message || 'Hook subido con éxito'}`;
+          statusMsg.classList.remove('text-red-600');
+          statusMsg.classList.add('text-green-600');
+        } else {
+          statusMsg.textContent = `❌ Error: ${data.error || 'Falló la subida'}`;
+          statusMsg.classList.remove('text-green-600');
+          statusMsg.classList.add('text-red-600');
+        }
+      } catch (error) {
+        statusMsg.textContent = `❌ Error de red: ${error.message}`;
+        statusMsg.classList.remove('text-green-600');
+        statusMsg.classList.add('text-red-600');
+      }
+      uploadBtn.disabled = false;
+    }
+    uploadBtn.addEventListener('click', uploadHook);
+    // Iniciar cargando sesiones
+    updateSessionSelect();
+  </script>
+</body>
+</html>
